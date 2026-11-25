@@ -429,6 +429,43 @@ func (a *App) CatalogIndexText(gameID string) (CatalogIndexResultDTO, error) {
 	return out, nil
 }
 
+// IndexAllTextDTO 批量索引结果：逐游戏汇总，部分失败不中断。
+type IndexAllTextDTO struct {
+	Games     int                     `json:"games"`
+	Succeeded int                     `json:"succeeded"`
+	Failed    int                     `json:"failed"`
+	Lines     int                     `json:"lines"`
+	Failures  []CatalogIndexResultDTO `json:"failures"`
+}
+
+// IndexAllText 对所有已登记游戏批量建立台词索引。
+// 顺序调用单款 CatalogIndexText（与回放同源），单款失败仅记入 failures 继续，
+// 供前端一次调用完成全库索引，避免逐款手点。
+func (a *App) IndexAllText() (IndexAllTextDTO, error) {
+	out := IndexAllTextDTO{Failures: []CatalogIndexResultDTO{}}
+	c, _ := a.loadConf()
+	reg, err := a.loadRegistry(c)
+	if err != nil {
+		return out, err
+	}
+	out.Games = len(reg.Games)
+	for _, g := range reg.Games {
+		r, ierr := a.CatalogIndexText(g.ID)
+		if ierr != nil || (len(r.Warnings) > 0 && r.Lines == 0) {
+			if r.GameID == "" {
+				r.GameID = g.ID
+			}
+			r.Warnings = append(r.Warnings, fmt.Sprintf("索引失败: %v", ierr))
+			out.Failures = append(out.Failures, r)
+			out.Failed++
+			continue
+		}
+		out.Succeeded++
+		out.Lines += r.Lines
+	}
+	return out, nil
+}
+
 func (a *App) logAuxError(area string, err error) {
 	if err == nil {
 		return

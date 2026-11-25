@@ -17,8 +17,8 @@ import (
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"ucgr/internal/adapter"
-	"ucgr/internal/adapter/rmmz"
 	"ucgr/internal/adapter/renpy"
+	"ucgr/internal/adapter/rmmz"
 	"ucgr/internal/adapter/unitycg"
 	"ucgr/internal/catalog"
 	"ucgr/internal/cover"
@@ -139,13 +139,49 @@ func exeDir() string {
 	return filepath.Dir(exe)
 }
 
+// dataDirName data-dir.txt / 数据目录里固定放登记表的子目录名。
+// 用户可把整个数据目录搬到任意位置：exe 同目录放一行路径的 data-dir.txt，
+// 或设环境变量 UCGR_DATA_DIR；两者都不给才用默认（LOCALAPPDATA/APPDATA）。
+const dataDirHintFile = "data-dir.txt"
+
+// configuredDataDir 解析用户显式指定的数据目录：
+// 1) 环境变量 UCGR_DATA_DIR（最高优先，方便临时切目录）
+// 2) exe 同目录 data-dir.txt（一行路径，# 开头为注释）
+// 返回空串表示未指定。
+func configuredDataDir() string {
+	if v := strings.TrimSpace(os.Getenv("UCGR_DATA_DIR")); v != "" {
+		return v
+	}
+	b, err := os.ReadFile(filepath.Join(exeDir(), dataDirHintFile))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		// 相对路径按 exe 目录解析，方便绿色版整包搬走。
+		if !filepath.IsAbs(line) {
+			line = filepath.Join(exeDir(), line)
+		}
+		return filepath.Clean(line)
+	}
+	return ""
+}
+
 // dataDir 返回**可写数据目录**（conf/games.json/libraries/covers/exports/
-// catalog.db/errors.log 都落这里）：优先 %LOCALAPPDATA%\cgreplay-ui，回退
-// %APPDATA%\cgreplay-ui，再回退 exe 同目录（拿不到用户目录的老行为）。
-// 开发期（build/bin 直接跑）与安装后（Program Files）走同一位置，
-// 行为一致；且安装到 Program Files 后非管理员也能正常写。
+// catalog.db/errors.log 都落这里）：
+// 优先 UCGR_DATA_DIR / data-dir.txt 指定的位置；都没有则 %LOCALAPPDATA%\cgreplay-ui，
+// 再回退 %APPDATA%\cgreplay-ui，最后回退 exe 同目录（拿不到用户目录的老行为）。
 // 副作用：确保目录存在（建不出来则回退 exeDir）。
 func dataDir() string {
+	if custom := configuredDataDir(); custom != "" {
+		if err := os.MkdirAll(custom, 0o755); err == nil {
+			return custom
+		}
+		return exeDir()
+	}
 	var base string
 	switch {
 	case os.Getenv("LOCALAPPDATA") != "":

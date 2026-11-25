@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { IndexAllText } from "../wailsjs/go/main/App";
 import { Settings, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 
@@ -28,6 +29,23 @@ export function SettingsDialog({
   onToggleAutoPrune: () => void;
   onReset: () => void;
 }) {
+  // 批量建台词索引：一次给所有游戏抽台词，写进总目录供全库搜索
+  const [indexing, setIndexing] = useState(false);
+  const [indexMsg, setIndexMsg] = useState("");
+  const runIndexAll = async () => {
+    if (indexing) return;
+    setIndexing(true);
+    setIndexMsg("正在为全部游戏建立台词索引，请稍候……");
+    try {
+      const r: any = await IndexAllText();
+      setIndexMsg(`完成：${r.succeeded}/${r.games} 款成功，新增 ${r.lines} 行台词${r.failed ? `，${r.failed} 款失败` : ""}`);
+    } catch (e: any) {
+      setIndexMsg("索引失败：" + String(e));
+    } finally {
+      setIndexing(false);
+    }
+  };
+
   // Esc 关闭
   useEffect(() => {
     if (!open) return;
@@ -80,6 +98,18 @@ export function SettingsDialog({
                 </span>
               </span>
             </label>
+          </section>
+
+          {/* 台词索引 */}
+          <section className="space-y-2">
+            <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">台词索引</h3>
+            <p className="text-[11px] text-muted-foreground">
+              一次性为所有游戏抽取台词，供「全部游戏」里全文搜索。台词与回放同源，搜到即能播放。
+            </p>
+            <Button size="sm" onClick={runIndexAll} disabled={indexing}>
+              {indexing ? "正在索引……" : "批量建立台词索引"}
+            </Button>
+            {indexMsg && <p className="text-[11px] text-foreground">{indexMsg}</p>}
           </section>
 
           {/* 播放记录 */}
